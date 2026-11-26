@@ -318,15 +318,10 @@
 
                                 <Border Style="{StaticResource GlassGroupBox}">
                                     <StackPanel>
-                                        <DockPanel Margin="0,0,0,8">
+                                        <DockPanel Margin="0,0,0,10">
                                             <TextBlock x:Name="CurrentVersionLabel" DockPanel.Dock="Right" Style="{StaticResource RowValue}" VerticalAlignment="Center" />
-                                            <TextBlock Text="Обновления с GitHub" Style="{StaticResource GroupTitle}" Margin="2,0,0,0" />
+                                            <TextBlock Text="Обновления" Style="{StaticResource GroupTitle}" Margin="2,0,0,0" />
                                         </DockPanel>
-                                        <TextBlock Text="Репозиторий (owner/repo)" Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="2,0,0,6" />
-                                        <TextBox x:Name="GitHubRepoBox"
-                                                 Style="{StaticResource GlassTextBox}"
-                                                 Margin="0,0,0,10"
-                                                 TextChanged="OnGitHubRepoChanged" />
                                         <CheckBox x:Name="AutoCheckUpdatesCheck"
                                                   Content="Проверять при открытии настроек"
                                                   Style="{StaticResource AppleToggleSwitch}"

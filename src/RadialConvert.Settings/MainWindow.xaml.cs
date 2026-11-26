@@ -381,9 +381,8 @@ public partial class MainWindow : Window
             Dpi300Radio.IsChecked = _working.PdfRenderDpi > 250;
 
             AutostartCheck.IsChecked = _working.StartWithWindows;
-            GitHubRepoBox.Text = _working.GitHubRepository;
             AutoCheckUpdatesCheck.IsChecked = _working.AutoCheckUpdates;
-            CurrentVersionLabel.Text = $"v{AppVersion.CurrentString}";
+            CurrentVersionLabel.Text = $"Текущая версия: v{AppVersion.CurrentString}";
 
             foreach (var child in FormatsCheckPanel.Children.OfType<CheckBox>())
             {
@@ -552,13 +551,6 @@ public partial class MainWindow : Window
             HighlightActivePresetCard();
             ScheduleSaveAndRefresh();
         }
-    }
-
-    private void OnGitHubRepoChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_isLoadingUi) return;
-        _working.GitHubRepository = GitHubRepoBox.Text.Trim();
-        ScheduleSaveAndRefresh();
     }
 
     private void OnActionToggleChanged(object sender, RoutedEventArgs e)
