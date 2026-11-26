@@ -203,7 +203,7 @@ public sealed partial class GitHubUpdateService
 
     private static Version? ParseVersion(string raw)
     {
-        var clean = raw.Trim().TrimStart('v', 'V');
+        var clean = raw.Trim().TrimStart('v', 'V', '.', ' ');
         var dash = clean.IndexOf('-');
         if (dash >= 0) clean = clean[..dash];
         if (!Version.TryParse(clean, out var v)) return null;
