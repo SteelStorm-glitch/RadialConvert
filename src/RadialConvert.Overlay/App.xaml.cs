@@ -140,6 +140,43 @@ public partial class App : Application
         var ct = _activeConversionCts.Token;
 
         var settings = _settingsService.Current;
+        string? chosenFilePath = null;
+        string? chosenFolderPath = null;
+
+        if (settings.AskWhereToSave && payload.Files.Count > 0)
+        {
+            if (payload.Files.Count == 1 && !string.Equals(payload.Action.Id, "arc-extract", StringComparison.OrdinalIgnoreCase))
+            {
+                var src = payload.Files[0];
+                var dlg = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = $"Сохранить результат ({payload.Action.ShortLabel})",
+                    InitialDirectory = Path.GetDirectoryName(src) ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    FileName = Path.GetFileNameWithoutExtension(src),
+                    OverwritePrompt = settings.ConflictPolicy == ConflictPolicy.Overwrite
+                };
+                if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FileName))
+                {
+                    return;
+                }
+                chosenFilePath = dlg.FileName;
+                chosenFolderPath = Path.GetDirectoryName(chosenFilePath);
+            }
+            else
+            {
+                var dlg = new Microsoft.Win32.OpenFolderDialog
+                {
+                    Title = "Выберите папку для сохранения",
+                    InitialDirectory = Path.GetDirectoryName(payload.Files[0]) ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+                };
+                if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+                {
+                    return;
+                }
+                chosenFolderPath = dlg.FolderName;
+            }
+        }
+
         var label = payload.Files.Count == 1
             ? $"{Path.GetFileName(payload.Files[0])} → {payload.Action.ShortLabel}"
             : $"{payload.Files.Count} файл(ов) → {payload.Action.ShortLabel}";
@@ -150,6 +187,11 @@ public partial class App : Application
         if (ct.IsCancellationRequested)
         {
             return;
+        }
+
+        if (result.Success && (chosenFilePath is not null || chosenFolderPath is not null))
+        {
+            result = RelocateOutputs(result, chosenFilePath, chosenFolderPath, settings.ConflictPolicy);
         }
 
         if (result.Success)
@@ -166,6 +208,91 @@ public partial class App : Application
         {
             ShowToastError(result.ErrorMessage ?? "Неизвестная ошибка конвертации.", settings.ToastDurationSeconds + 2);
         }
+    }
+
+    private static ConversionResult RelocateOutputs(
+        ConversionResult result,
+        string? chosenFilePath,
+        string? chosenFolderPath,
+        ConflictPolicy policy)
+    {
+        if (result.OutputPaths.Count == 0)
+        {
+            return result;
+        }
+
+        try
+        {
+            var movedPaths = new List<string>(result.OutputPaths.Count);
+            if (result.OutputPaths.Count == 1 && !string.IsNullOrWhiteSpace(chosenFilePath) && File.Exists(result.OutputPaths[0]))
+            {
+                var src = result.OutputPaths[0];
+                var actualExt = Path.GetExtension(src);
+                var targetDir = Path.GetDirectoryName(chosenFilePath) ?? Path.GetDirectoryName(src)!;
+                var targetName = Path.GetFileNameWithoutExtension(chosenFilePath);
+                var desired = Path.Combine(targetDir, targetName + actualExt);
+                if (!string.Equals(Path.GetFullPath(src), Path.GetFullPath(desired), StringComparison.OrdinalIgnoreCase))
+                {
+                    if (policy == ConflictPolicy.AutoSuffix && File.Exists(desired))
+                    {
+                        desired = OutputPathResolver.ResolveFilePath(Path.Combine(targetDir, targetName + ".tmp"), actualExt, policy);
+                    }
+                    Directory.CreateDirectory(targetDir);
+                    File.Move(src, desired, overwrite: policy == ConflictPolicy.Overwrite);
+                }
+                movedPaths.Add(desired);
+                return ConversionResult.Ok(movedPaths);
+            }
+
+            if (!string.IsNullOrWhiteSpace(chosenFolderPath))
+            {
+                Directory.CreateDirectory(chosenFolderPath);
+                foreach (var src in result.OutputPaths)
+                {
+                    if (File.Exists(src))
+                    {
+                        var ext = Path.GetExtension(src);
+                        var name = Path.GetFileNameWithoutExtension(src);
+                        var desired = Path.Combine(chosenFolderPath, Path.GetFileName(src));
+                        if (!string.Equals(Path.GetFullPath(src), Path.GetFullPath(desired), StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (policy == ConflictPolicy.AutoSuffix && File.Exists(desired))
+                            {
+                                desired = OutputPathResolver.ResolveFilePath(Path.Combine(chosenFolderPath, name + ".tmp"), ext, policy);
+                            }
+                            File.Move(src, desired, overwrite: policy == ConflictPolicy.Overwrite);
+                        }
+                        movedPaths.Add(desired);
+                    }
+                    else if (Directory.Exists(src))
+                    {
+                        var dirName = Path.GetFileName(src.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                        var desiredDir = Path.Combine(chosenFolderPath, dirName);
+                        if (!string.Equals(Path.GetFullPath(src), Path.GetFullPath(desiredDir), StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (Directory.Exists(desiredDir) && policy == ConflictPolicy.AutoSuffix)
+                            {
+                                desiredDir = OutputPathResolver.ResolveDirectoryPath(Path.Combine(chosenFolderPath, dirName + ".tmp"), "", policy);
+                            }
+                            else if (Directory.Exists(desiredDir) && policy == ConflictPolicy.Overwrite)
+                            {
+                                Directory.Delete(desiredDir, recursive: true);
+                            }
+                            Directory.Move(src, desiredDir);
+                        }
+                        movedPaths.Add(desiredDir);
+                    }
+                }
+                return movedPaths.Count > 0 ? ConversionResult.Ok(movedPaths) : result;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to relocate converted outputs", ex);
+            return ConversionResult.Fail($"Не удалось сохранить в выбранную папку: {ex.Message}");
+        }
+
+        return result;
     }
 
     private ToastNotificationWindow EnsureToastWindow()

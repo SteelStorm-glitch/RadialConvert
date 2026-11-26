@@ -219,6 +219,13 @@
 
                                 <Border Style="{StaticResource GlassGroupBox}">
                                     <StackPanel>
+                                        <CheckBox x:Name="AskSaveLocationCheck"
+                                                  Content="Спрашивать, куда сохранять файл"
+                                                  Style="{StaticResource AppleToggleSwitch}"
+                                                  Margin="0,0,0,14"
+                                                  Checked="OnAnySettingChanged"
+                                                  Unchecked="OnAnySettingChanged" />
+
                                         <TextBlock Text="Если файл уже существует" Style="{StaticResource GroupTitle}" />
                                         <Border Style="{StaticResource DropletTrackShell}" Margin="0,0,0,14">
                                             <local:DropletTrack>

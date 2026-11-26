@@ -50,6 +50,7 @@ public sealed class AppSettings
     public int HoverDelayMs { get; set; } = 90;
 
     public ConflictPolicy ConflictPolicy { get; set; } = ConflictPolicy.AutoSuffix;
+    public bool AskWhereToSave { get; set; } = false;
     public double ToastDurationSeconds { get; set; } = 4.0;
 
     public int JpegQuality { get; set; } = 85;
@@ -75,6 +76,7 @@ public sealed class AppSettings
         FanTriggerMode = FanTriggerMode,
         HoverDelayMs = HoverDelayMs,
         ConflictPolicy = ConflictPolicy,
+        AskWhereToSave = AskWhereToSave,
         ToastDurationSeconds = ToastDurationSeconds,
         JpegQuality = JpegQuality,
         WebpQuality = WebpQuality,

@@ -372,6 +372,7 @@ public partial class MainWindow : Window
 
             ConflictSuffixRadio.IsChecked = _working.ConflictPolicy == ConflictPolicy.AutoSuffix;
             ConflictOverwriteRadio.IsChecked = _working.ConflictPolicy == ConflictPolicy.Overwrite;
+            AskSaveLocationCheck.IsChecked = _working.AskWhereToSave;
             ToastDurationSlider.Value = _working.ToastDurationSeconds;
 
             JpgQualitySlider.Value = _working.JpegQuality;
@@ -427,6 +428,7 @@ public partial class MainWindow : Window
         _working.FanTriggerMode = FanClickRadio.IsChecked == true ? FanTriggerMode.ClickOnly : FanTriggerMode.HoverOrClick;
         _working.HoverDelayMs = (int)Math.Round(HoverDelaySlider.Value);
         _working.ConflictPolicy = ConflictOverwriteRadio.IsChecked == true ? ConflictPolicy.Overwrite : ConflictPolicy.AutoSuffix;
+        _working.AskWhereToSave = AskSaveLocationCheck.IsChecked == true;
         _working.ToastDurationSeconds = ToastDurationSlider.Value;
 
         _working.JpegQuality = (int)Math.Round(JpgQualitySlider.Value);
