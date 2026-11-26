@@ -1,0 +1,11 @@
+.vs/
+bin/
+obj/
+dist/
+Apps/
+src/RadialConvert.Setup/payload.zip
+src/RadialConvert.ShellExtension/obj/
+*.user
+*.suo
+*.pdb
+*.log

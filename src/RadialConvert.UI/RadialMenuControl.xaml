@@ -1,0 +1,74 @@
+<UserControl x:Class="RadialConvert.UI.RadialMenuControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             MouseMove="OnMouseMoveCanvas"
+             MouseLeave="OnMouseLeaveCanvas"
+             MouseLeftButtonUp="OnMouseLeftButtonUpCanvas">
+    <Grid x:Name="RootGrid" RenderTransformOrigin="0.5,0.5" Opacity="0">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
+        </Grid.RenderTransform>
+        <Grid.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="5" Direction="270" Color="#000000" Opacity="0.48" />
+        </Grid.Effect>
+
+        <!-- Ambient Accent Glow Aura behind the wheel -->
+        <Ellipse x:Name="AmbientGlowEllipse"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 IsHitTestVisible="False"
+                 Opacity="0.42" />
+
+        <!-- Subtle Ambient Seasonal Particles (snowflakes, petals, leaves, neon) -->
+        <Canvas x:Name="ParticleCanvas" IsHitTestVisible="False" ClipToBounds="False" />
+
+        <!-- Outer Fan Layer (expands smoothly radially outward from active section) -->
+        <Canvas x:Name="FanLayerCanvas" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+            <Canvas.RenderTransform>
+                <ScaleTransform x:Name="FanScale" ScaleX="1" ScaleY="1" />
+            </Canvas.RenderTransform>
+        </Canvas>
+
+        <!-- Inner Ring Layer -->
+        <Canvas x:Name="RingLayerCanvas" IsHitTestVisible="False" />
+
+        <!-- Center Hub Glass Sphere -->
+        <Border x:Name="CenterHubBorder"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                BorderThickness="1.5"
+                ClipToBounds="True"
+                IsHitTestVisible="False">
+            <Grid>
+                <!-- Specular glass sheen on upper half of the hub -->
+                <Ellipse x:Name="HubSpecularSheen"
+                         VerticalAlignment="Top"
+                         HorizontalAlignment="Stretch"
+                         Margin="10,4,10,0"
+                         IsHitTestVisible="False">
+                    <Ellipse.Fill>
+                        <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                            <GradientStop Color="#44FFFFFF" Offset="0" />
+                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                        </LinearGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,4">
+                    <TextBlock x:Name="CenterTitleText"
+                               FontWeight="Bold"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="CenterSubtitleText"
+                               FontSize="10.5"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               MaxWidth="94"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,2,0,0" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
