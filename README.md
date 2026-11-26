@@ -1,7 +1,7 @@
 # RadialConvert
 
-[![GitHub Releases](https://img.shields.io/badge/GitHub%20Releases-Скачать%20.exe-0078D4?style=for-the-badge&logo=github)](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest)
-[![Latest Release](https://img.shields.io/github/v/release/SteelStorm-glitch/RadialConvert?style=for-the-badge&label=Версия&color=0A84FF)](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest)
+[![Релиз](https://img.shields.io/badge/Релиз-Скачать%20.exe-0078D4?style=for-the-badge&logo=github)](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest)
+[![Версия](https://img.shields.io/github/v/release/SteelStorm-glitch/RadialConvert?style=for-the-badge&label=Версия&color=0A84FF)](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest)
 
 **RadialConvert** — это быстрый радиальный конвертер файлов для **Windows 11**, встроенный прямо в контекстное меню Проводника.  
 Нажмите правой кнопкой мыши по одному или нескольким файлам → выберите **RadialConvert**, чтобы открыть круговое меню с доступными форматами конвертации.
@@ -33,7 +33,7 @@
 ## Установка и запуск
 
 ### Готовые файлы
-Скачать последнюю сборку можно на странице [**GitHub Releases**](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest), либо взять собранные файлы локально из папки [`Apps/`](Apps):
+Скачать последнюю сборку можно на странице [**Релиз**](https://github.com/SteelStorm-glitch/RadialConvert/releases/latest), либо взять собранные файлы локально из папки [`Apps/`](Apps):
 - `RadialConvert.Setup.exe` — установщик (рекомендуется для установки и регистрации контекстного меню Windows 11)
 - `RadialConvert.Overlay.exe` — фоновый процесс радиального меню в трее (`--tray` или `--files ...`)
 - `RadialConvert.Settings.exe` — окно настроек
