@@ -19,6 +19,12 @@ if (Test-Path $Dist) { Remove-Item -Path $Dist -Recurse -Force }
 if (Test-Path $Apps) { Remove-Item -Path $Apps -Recurse -Force }
 if (Test-Path $PayloadZip) { Remove-Item -Path $PayloadZip -Force }
 
+# Clear WPF obj folders to prevent stale BAML / connectionId mismatch on XAML edits
+Get-ChildItem (Join-Path $Root "src") -Directory | ForEach-Object {
+    $obj = Join-Path $_.FullName "obj"
+    if (Test-Path $obj) { Remove-Item -Path $obj -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 New-Item -ItemType Directory -Path $Dist -Force | Out-Null
 New-Item -ItemType Directory -Path $Apps -Force | Out-Null
 

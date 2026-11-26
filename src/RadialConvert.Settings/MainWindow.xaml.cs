@@ -669,6 +669,8 @@ public partial class MainWindow : Window
         var candidates = new[]
         {
             Path.Combine(AppContext.BaseDirectory, scriptName),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "dist", scriptName)),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "scripts", scriptName)),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "scripts", scriptName))
         };
 
