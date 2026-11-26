@@ -15,4 +15,9 @@ if (Test-Path $runKey) {
     Remove-ItemProperty -Path $runKey -Name "RadialConvert" -ErrorAction SilentlyContinue
 }
 
+$shellKey = "HKCU:\Software\Classes\*\shell\RadialConvert"
+if (Test-Path $shellKey) {
+    Remove-Item -Path $shellKey -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host "RadialConvert uninstalled." -ForegroundColor Green

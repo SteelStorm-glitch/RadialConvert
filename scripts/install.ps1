@@ -22,6 +22,13 @@ if ($existing) {
     $existing | Remove-AppxPackage
 }
 
+Write-Host "Ensuring ALL APPLICATION PACKAGES read/execute ACL on $Dist..." -ForegroundColor Cyan
+try {
+    & icacls "$Dist" /grant "*S-1-15-2-1:(OI)(CI)(RX)" /T /Q | Out-Null
+} catch {
+    Write-Warning "icacls warning: $($_.Exception.Message)"
+}
+
 Write-Host "Registering Windows 11 Context Menu (Sparse MSIX)..." -ForegroundColor Cyan
 try {
     Add-AppxPackage -Register $Manifest -ExternalLocation $Dist
@@ -45,6 +52,16 @@ if (-not $pkg -or $pkg.Status -ne "Ok") {
     throw "Package registration did not reach Status Ok."
 }
 Write-Host "Registered package: $($pkg.PackageFullName) (Status: $($pkg.Status), Location: $($pkg.InstallLocation))" -ForegroundColor Green
+
+# Register classic context menu fallback (Shift+F10 / Show more options)
+if (Test-Path $OverlayExe) {
+    $shellKey = "HKCU:\Software\Classes\*\shell\RadialConvert"
+    $cmdKey = Join-Path $shellKey "command"
+    New-Item -Path $cmdKey -Force | Out-Null
+    Set-ItemProperty -Path $shellKey -Name "(Default)" -Value "Конвертировать..."
+    Set-ItemProperty -Path $shellKey -Name "Icon" -Value "`"$OverlayExe`",0"
+    Set-ItemProperty -Path $cmdKey -Name "(Default)" -Value "`"$OverlayExe`" --files `"%1`""
+}
 
 # Notify Explorer shell to refresh context menu associations immediately
 try {
