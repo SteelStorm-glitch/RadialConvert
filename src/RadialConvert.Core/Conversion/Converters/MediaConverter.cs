@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using RadialConvert.Core.Settings;
 using RadialConvert.Core.Utilities;
 
@@ -8,7 +10,7 @@ namespace RadialConvert.Core.Conversion.Converters;
 /// <summary>
 /// Converts video and audio files (including video->GIF and audio extraction) using FFmpeg.
 /// </summary>
-public sealed class MediaConverter : IConverter
+public sealed partial class MediaConverter : IProgressConverter
 {
     private static readonly HashSet<string> SupportedActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -29,10 +31,18 @@ public sealed class MediaConverter : IConverter
     public bool CanHandle(string actionId, IReadOnlyList<string> files) =>
         SupportedActions.Contains(actionId) && files.Count > 0;
 
+    public Task<ConversionResult> ConvertAsync(
+        string actionId,
+        IReadOnlyList<string> files,
+        AppSettings settings,
+        CancellationToken ct = default) =>
+        ConvertAsync(actionId, files, settings, progress: null, ct);
+
     public async Task<ConversionResult> ConvertAsync(
         string actionId,
         IReadOnlyList<string> files,
         AppSettings settings,
+        IProgress<double>? progress,
         CancellationToken ct = default)
     {
         var ffmpegPath = FindFfmpegPath();
@@ -42,11 +52,17 @@ public sealed class MediaConverter : IConverter
         }
 
         var outputs = new List<string>();
-        foreach (var file in files)
+        var total = Math.Max(1, files.Count);
+        for (var i = 0; i < files.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var outPath = await ConvertSingleAsync(ffmpegPath, actionId, file, settings, ct).ConfigureAwait(false);
+            var idx = i;
+            var fileProgress = progress is null
+                ? null
+                : new Progress<double>(pct => progress.Report(((idx + pct / 100.0) / total) * 100.0));
+            var outPath = await ConvertSingleAsync(ffmpegPath, actionId, files[i], settings, fileProgress, ct).ConfigureAwait(false);
             outputs.Add(outPath);
+            progress?.Report(((idx + 1.0) / total) * 100.0);
         }
 
         return ConversionResult.Ok(outputs);
@@ -84,6 +100,7 @@ public sealed class MediaConverter : IConverter
         string actionId,
         string sourcePath,
         AppSettings settings,
+        IProgress<double>? progress,
         CancellationToken ct)
     {
         var (ext, suffix, buildArgs) = actionId switch
@@ -146,10 +163,43 @@ public sealed class MediaConverter : IConverter
         using var proc = Process.Start(psi)
             ?? throw new InvalidOperationException("Не удалось запустить процесс FFmpeg.");
 
-        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        var stderrLines = new List<string>();
+        double totalSeconds = 0;
+
+        var readStderrTask = Task.Run(async () =>
+        {
+            while (await proc.StandardError.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            {
+                stderrLines.Add(line);
+                if (stderrLines.Count > 40)
+                {
+                    stderrLines.RemoveAt(0);
+                }
+
+                if (totalSeconds <= 0)
+                {
+                    var durMatch = DurationRegex().Match(line);
+                    if (durMatch.Success && TryParseFfmpegTime(durMatch, out var durSec))
+                    {
+                        totalSeconds = durSec;
+                    }
+                }
+                else if (progress is not null)
+                {
+                    var timeMatch = TimeRegex().Match(line);
+                    if (timeMatch.Success && TryParseFfmpegTime(timeMatch, out var curSec))
+                    {
+                        var pct = Math.Clamp((curSec / totalSeconds) * 98.0, 2.0, 98.0);
+                        progress.Report(pct);
+                    }
+                }
+            }
+        }, ct);
+
         try
         {
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            await readStderrTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -158,19 +208,32 @@ public sealed class MediaConverter : IConverter
             throw;
         }
 
-        var stderr = await stderrTask.ConfigureAwait(false);
         if (proc.ExitCode != 0 || !File.Exists(outPath))
         {
             TryDeleteFile(outPath);
-            var tail = string.Join(" | ", stderr
-                .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
-                .TakeLast(4));
+            var tail = string.Join(" | ", stderrLines.TakeLast(4));
             AppLogger.Error($"FFmpeg exited with code {proc.ExitCode}: {tail}");
             throw new InvalidOperationException($"Ошибка FFmpeg (код {proc.ExitCode}): {tail}");
         }
 
         return outPath;
     }
+
+    private static bool TryParseFfmpegTime(Match m, out double seconds)
+    {
+        seconds = 0;
+        if (!int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var h)) return false;
+        if (!int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var min)) return false;
+        if (!double.TryParse(m.Groups[3].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sec)) return false;
+        seconds = h * 3600 + min * 60 + sec;
+        return seconds > 0;
+    }
+
+    [GeneratedRegex(@"Duration:\s*(\d{2}):(\d{2}):(\d{2}\.\d+)")]
+    private static partial Regex DurationRegex();
+
+    [GeneratedRegex(@"time=(\d{2}):(\d{2}):(\d{2}\.\d+)")]
+    private static partial Regex TimeRegex();
 
     private static void TryDeleteFile(string path)
     {

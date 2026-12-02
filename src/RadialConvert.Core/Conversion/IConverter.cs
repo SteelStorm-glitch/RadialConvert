@@ -11,3 +11,13 @@ public interface IConverter
         AppSettings settings,
         CancellationToken ct = default);
 }
+
+public interface IProgressConverter : IConverter
+{
+    Task<ConversionResult> ConvertAsync(
+        string actionId,
+        IReadOnlyList<string> files,
+        AppSettings settings,
+        IProgress<double>? progress,
+        CancellationToken ct = default);
+}

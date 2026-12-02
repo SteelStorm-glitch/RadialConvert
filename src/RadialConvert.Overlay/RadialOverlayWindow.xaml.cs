@@ -31,10 +31,12 @@ public partial class RadialOverlayWindow : Window
     private bool _isClosingMenu;
     private bool _isDragMode;
     private bool _dragConfirmed;
+    private bool _isConverting;
     private int _dragOriginPhysicalX;
     private int _dragOriginPhysicalY;
 
     public event EventHandler<(RadialAction Action, IReadOnlyList<string> Files)>? ActionChosen;
+    public event EventHandler? ConversionCancelRequested;
 
     public RadialOverlayWindow(SettingsService settingsService)
     {
@@ -86,6 +88,7 @@ public partial class RadialOverlayWindow : Window
         _isClosingMenu = false;
         _isDragMode = false;
         _dragConfirmed = false;
+        _isConverting = false;
         _currentFiles = files;
 
         DragDropCatcher.Visibility = Visibility.Collapsed;
@@ -118,6 +121,7 @@ public partial class RadialOverlayWindow : Window
         _isClosingMenu = false;
         _isDragMode = true;
         _dragConfirmed = false;
+        _isConverting = false;
         _dragOriginPhysicalX = physicalX;
         _dragOriginPhysicalY = physicalY;
         _currentFiles = preselectedFiles;
@@ -265,12 +269,62 @@ public partial class RadialOverlayWindow : Window
         e.Handled = true;
 
         AppLogger.Info($"DragDrop Drop: files={files.Count}, action={action?.Id ?? "null"}, pt=({dropPt.X:0},{dropPt.Y:0})");
-        HideDragImmediate();
 
         if (action is not null && files.Count > 0)
         {
+            BeginConversionProgress(action.ShortLabel);
             ActionChosen?.Invoke(this, (action, files));
         }
+        else
+        {
+            HideDragImmediate();
+        }
+    }
+
+    public void BeginConversionProgress(string targetLabel)
+    {
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
+        _dragMouseUpTimer.Stop();
+        _isDragMode = false;
+        _dragConfirmed = false;
+        _isClosingMenu = false;
+        _isConverting = true;
+
+        DragDropCatcher.Visibility = Visibility.Collapsed;
+        RadialMenu.SetDragMode(false);
+        RadialMenu.Opacity = 1;
+        RadialMenu.StartConversionProgress(targetLabel);
+        ApplyNoActivateStyle(noActivate: false);
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+    }
+
+    public void UpdateConversionProgress(double percent)
+    {
+        if (!_isConverting) return;
+        RadialMenu.SetConversionProgress(percent);
+    }
+
+    public void CloseAfterConversion()
+    {
+        _isConverting = false;
+        if (!IsVisible)
+        {
+            RadialMenu.ResetConversionProgress();
+            return;
+        }
+
+        _isClosingMenu = true;
+        RadialMenu.PlayCloseAnimation(() =>
+        {
+            Hide();
+            _isClosingMenu = false;
+            RadialMenu.ResetConversionProgress();
+        });
     }
 
     private void UpdateDragHoverEffects(DragEventArgs e)
@@ -344,20 +398,21 @@ public partial class RadialOverlayWindow : Window
 
     private void OnMenuActionSelected(object? sender, RadialAction action)
     {
-        if (_isClosingMenu || _isDragMode) return;
-        _isClosingMenu = true;
+        if (_isClosingMenu || _isDragMode || _isConverting) return;
         var filesSnapshot = _currentFiles.ToList();
-
-        RadialMenu.PlayCloseAnimation(() =>
-        {
-            Hide();
-            _isClosingMenu = false;
-            ActionChosen?.Invoke(this, (action, filesSnapshot));
-        });
+        BeginConversionProgress(action.ShortLabel);
+        ActionChosen?.Invoke(this, (action, filesSnapshot));
     }
 
     private void DismissMenu()
     {
+        if (_isConverting)
+        {
+            ConversionCancelRequested?.Invoke(this, EventArgs.Empty);
+            CloseAfterConversion();
+            return;
+        }
+
         if (_isDragMode)
         {
             HideDragImmediate();
@@ -385,7 +440,7 @@ public partial class RadialOverlayWindow : Window
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
-        if (_isDragMode) return;
+        if (_isDragMode || _isConverting) return;
         if (IsVisible && !_isClosingMenu)
         {
             DismissMenu();

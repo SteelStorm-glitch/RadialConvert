@@ -82,6 +82,7 @@ public partial class App : Application
 
         _overlayWindow = new RadialOverlayWindow(_settingsService);
         _overlayWindow.ActionChosen += OnActionChosen;
+        _overlayWindow.ConversionCancelRequested += (_, _) => _activeConversionCts?.Cancel();
 
         _trayService = new TrayService(
             onOpenSettings: OpenSettingsApp,
@@ -180,6 +181,9 @@ public partial class App : Application
 
         if (settings.AskWhereToSave && payload.Files.Count > 0)
         {
+            // Temporarily hide wheel while native Save/Folder modal dialog is open.
+            _overlayWindow?.Hide();
+
             if (payload.Files.Count == 1 && !string.Equals(payload.Action.Id, "arc-extract", StringComparison.OrdinalIgnoreCase))
             {
                 var src = payload.Files[0];
@@ -192,6 +196,7 @@ public partial class App : Application
                 };
                 if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FileName))
                 {
+                    _overlayWindow?.CloseAfterConversion();
                     return;
                 }
                 chosenFilePath = dlg.FileName;
@@ -206,21 +211,57 @@ public partial class App : Application
                 };
                 if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FolderName))
                 {
+                    _overlayWindow?.CloseAfterConversion();
                     return;
                 }
                 chosenFolderPath = dlg.FolderName;
             }
+
+            _overlayWindow?.BeginConversionProgress(payload.Action.ShortLabel);
         }
 
-        var label = payload.Files.Count == 1
-            ? $"{Path.GetFileName(payload.Files[0])} → {payload.Action.ShortLabel}"
-            : $"{payload.Files.Count} файл(ов) → {payload.Action.ShortLabel}";
+        double realProgress = 5.0;
+        double displayProgress = 5.0;
+        var progressReporter = new Progress<double>(pct =>
+        {
+            if (pct > realProgress)
+            {
+                realProgress = pct;
+            }
+        });
 
-        ShowToastProgress($"Конвертация: {label}");
+        var progressTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(40)
+        };
+        progressTimer.Tick += (_, _) =>
+        {
+            if (ct.IsCancellationRequested) return;
+            if (realProgress > displayProgress + 0.4)
+            {
+                displayProgress += (realProgress - displayProgress) * 0.35;
+            }
+            else if (displayProgress < 88.0)
+            {
+                displayProgress += (88.0 - displayProgress) * 0.045;
+            }
+            _overlayWindow?.UpdateConversionProgress(displayProgress);
+        };
+        progressTimer.Start();
 
-        var result = await _conversionService.ConvertAsync(payload.Action, payload.Files, settings, ct);
+        ConversionResult result;
+        try
+        {
+            result = await _conversionService.ConvertAsync(payload.Action, payload.Files, settings, progressReporter, ct);
+        }
+        finally
+        {
+            progressTimer.Stop();
+        }
+
         if (ct.IsCancellationRequested)
         {
+            _overlayWindow?.CloseAfterConversion();
             return;
         }
 
@@ -231,6 +272,10 @@ public partial class App : Application
 
         if (result.Success)
         {
+            _overlayWindow?.UpdateConversionProgress(100);
+            await Task.Delay(360);
+            _overlayWindow?.CloseAfterConversion();
+
             var outputName = result.PrimaryOutputPath is not null
                 ? Path.GetFileName(result.PrimaryOutputPath)
                 : "Готово";
@@ -241,6 +286,7 @@ public partial class App : Application
         }
         else
         {
+            _overlayWindow?.CloseAfterConversion();
             ShowToastError(result.ErrorMessage ?? "Неизвестная ошибка конвертации.", settings.ToastDurationSeconds + 2);
         }
     }

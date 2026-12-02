@@ -42,6 +42,9 @@ public partial class RadialMenuControl : UserControl
     private int _pendingHoverSectionIndex = -1;
     private bool _centerHovered;
     private bool _isDragMode;
+    private bool _isConverting;
+    private double _conversionProgress;
+    private string _conversionFormatLabel = "";
 
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _particleTimer;
@@ -103,6 +106,7 @@ public partial class RadialMenuControl : UserControl
         _pendingHoverSectionIndex = -1;
         _centerHovered = false;
         _hoverTimer.Stop();
+        ResetConversionProgress();
 
         UpdateSize();
         RebuildInnerRing();
@@ -564,6 +568,81 @@ public partial class RadialMenuControl : UserControl
         UpdateCenterText();
     }
 
+    public void StartConversionProgress(string targetLabel)
+    {
+        _hoverTimer.Stop();
+        _isConverting = true;
+        _conversionProgress = 0;
+        _conversionFormatLabel = targetLabel;
+
+        RingLayerCanvas.Opacity = 0.42;
+        FanLayerCanvas.Opacity = 0.42;
+        ProgressTrackRing.Visibility = Visibility.Visible;
+        ProgressArcPath.Visibility = Visibility.Visible;
+        CenterTitleText.FontSize = Math.Max(15, _settings.FontSize + 3.5);
+
+        SetConversionProgress(0);
+    }
+
+    public void SetConversionProgress(double percent)
+    {
+        if (!_isConverting) return;
+        _conversionProgress = Math.Clamp(percent, 0, 100);
+
+        var innerGridSize = Math.Max(24.0, _settings.InnerRadius * 2.0 - 3.0);
+        var radius = Math.Max(8.0, (innerGridSize - 14.5) * 0.5);
+        var center = new Point(innerGridSize * 0.5, innerGridSize * 0.5);
+
+        if (_conversionProgress <= 0.1)
+        {
+            ProgressArcPath.Data = Geometry.Empty;
+        }
+        else
+        {
+            var sweepDeg = Math.Min(359.95, _conversionProgress / 100.0 * 360.0);
+            const double startDeg = -90.0;
+            var endDeg = startDeg + sweepDeg;
+
+            var startPt = RadialGeometry.PointOnCircle(center, radius, startDeg);
+            var endPt = RadialGeometry.PointOnCircle(center, radius, endDeg);
+
+            var fig = new PathFigure { StartPoint = startPt, IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new ArcSegment(
+                endPt,
+                new Size(radius, radius),
+                0,
+                sweepDeg > 180.0,
+                SweepDirection.Clockwise,
+                true));
+
+            var geom = new PathGeometry();
+            geom.Figures.Add(fig);
+            geom.Freeze();
+            ProgressArcPath.Data = geom;
+        }
+
+        ProgressArcPath.Stroke = _conversionProgress >= 100.0
+            ? new SolidColorBrush(Color.FromRgb(52, 199, 89))
+            : _palette.AccentBrush;
+
+        UpdateCenterText();
+    }
+
+    public void ResetConversionProgress()
+    {
+        _isConverting = false;
+        _conversionProgress = 0;
+        _conversionFormatLabel = "";
+
+        RingLayerCanvas.Opacity = 1.0;
+        FanLayerCanvas.Opacity = 1.0;
+        ProgressTrackRing.Visibility = Visibility.Collapsed;
+        ProgressArcPath.Visibility = Visibility.Collapsed;
+        ProgressArcPath.Data = Geometry.Empty;
+        CenterTitleText.FontSize = Math.Max(11.5, _settings.FontSize);
+        UpdateCenterText();
+    }
+
     public DragHoverResult HandleDragHover(Point pt) =>
         UpdateHoverAtPoint(pt, forceHoverOpen: true);
 
@@ -627,6 +706,22 @@ public partial class RadialMenuControl : UserControl
 
     private DragHoverResult UpdateHoverAtPoint(Point pt, bool forceHoverOpen)
     {
+        if (_isConverting)
+        {
+            var c = CenterPoint;
+            var cdx = pt.X - c.X;
+            var cdy = pt.Y - c.Y;
+            var overCenter = (cdx * cdx + cdy * cdy) <= _settings.InnerRadius * _settings.InnerRadius;
+            if (_centerHovered != overCenter)
+            {
+                _centerHovered = overCenter;
+                Cursor = overCenter ? Cursors.Hand : Cursors.Arrow;
+                RefreshHighlights();
+                UpdateCenterText();
+            }
+            return new DragHoverResult(overCenter ? DragHoverZone.CenterCancel : DragHoverZone.Outside);
+        }
+
         var center = CenterPoint;
         var dx = pt.X - center.X;
         var dy = pt.Y - center.Y;
@@ -734,6 +829,16 @@ public partial class RadialMenuControl : UserControl
         var dx = pt.X - center.X;
         var dy = pt.Y - center.Y;
         var dist = Math.Sqrt(dx * dx + dy * dy);
+        if (_isConverting)
+        {
+            if (dist <= _settings.InnerRadius)
+            {
+                DismissRequested?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+            }
+            return;
+        }
+
         var angle = RadialGeometry.AngleFromCenter(center, pt);
 
         var innerStart = _settings.InnerRadius + RingGapFromHub;
@@ -888,6 +993,22 @@ public partial class RadialMenuControl : UserControl
 
     private void UpdateCenterText()
     {
+        if (_isConverting)
+        {
+            if (_centerHovered && _conversionProgress < 100.0)
+            {
+                CenterTitleText.Text = "Отменить";
+                CenterSubtitleText.Text = $"{Math.Round(_conversionProgress):0}%";
+                return;
+            }
+
+            CenterTitleText.Text = $"{Math.Round(_conversionProgress):0}%";
+            CenterSubtitleText.Text = _conversionProgress >= 100.0
+                ? "Готово!"
+                : $"→ {_conversionFormatLabel}";
+            return;
+        }
+
         if (_centerHovered)
         {
             CenterTitleText.Text = _isDragMode ? "Отмена" : "Закрыть";

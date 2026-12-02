@@ -26,10 +26,18 @@ public sealed class ConversionService
         ];
     }
 
+    public Task<ConversionResult> ConvertAsync(
+        RadialAction action,
+        IReadOnlyList<string> files,
+        AppSettings settings,
+        CancellationToken ct = default) =>
+        ConvertAsync(action, files, settings, progress: null, ct);
+
     public async Task<ConversionResult> ConvertAsync(
         RadialAction action,
         IReadOnlyList<string> files,
         AppSettings settings,
+        IProgress<double>? progress,
         CancellationToken ct = default)
     {
         if (files.Count == 0)
@@ -54,9 +62,13 @@ public sealed class ConversionService
         try
         {
             AppLogger.Info($"Starting conversion {action.Id} for {files.Count} file(s): {string.Join(", ", files)}");
-            var result = await converter.ConvertAsync(action.Id, files, settings, ct).ConfigureAwait(false);
+            progress?.Report(5);
+            var result = converter is IProgressConverter progConverter
+                ? await progConverter.ConvertAsync(action.Id, files, settings, progress, ct).ConfigureAwait(false)
+                : await converter.ConvertAsync(action.Id, files, settings, ct).ConfigureAwait(false);
             if (result.Success)
             {
+                progress?.Report(100);
                 AppLogger.Info($"Conversion {action.Id} succeeded -> {string.Join(", ", result.OutputPaths)}");
             }
             else

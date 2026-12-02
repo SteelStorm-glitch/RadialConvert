@@ -55,6 +55,20 @@
                     </Ellipse.Fill>
                 </Ellipse>
 
+                <Ellipse x:Name="ProgressTrackRing"
+                         Margin="5"
+                         Stroke="#2EFFFFFF"
+                         StrokeThickness="4.5"
+                         Visibility="Collapsed"
+                         IsHitTestVisible="False" />
+
+                <Path x:Name="ProgressArcPath"
+                      StrokeThickness="4.5"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      Visibility="Collapsed"
+                      IsHitTestVisible="False" />
+
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,4">
                     <TextBlock x:Name="CenterTitleText"
                                FontWeight="Bold"
