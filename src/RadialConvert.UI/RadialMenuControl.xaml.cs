@@ -575,10 +575,10 @@ public partial class RadialMenuControl : UserControl
         var dist = Math.Sqrt(dx * dx + dy * dy);
         var angle = RadialGeometry.AngleFromCenter(center, pt);
 
-        var innerStart = _settings.InnerRadius + RingGapFromHub;
-        var innerEnd = innerStart + _settings.RingThickness;
-        var fanStart = innerEnd + FanGapFromRing;
-        var fanEnd = fanStart + _settings.FanThickness + 14.0; // slight outer tolerance for fast drop
+        var innerStart = _settings.InnerRadius + 2.0;
+        var innerEnd = innerStart + RingGapFromHub - 2.0 + _settings.RingThickness;
+        var fanStart = innerEnd;
+        var fanEnd = innerEnd + FanGapFromRing + _settings.FanThickness + 24.0;
 
         if (dist <= _settings.InnerRadius)
         {
@@ -593,6 +593,11 @@ public partial class RadialMenuControl : UserControl
                 {
                     return _fanVisuals[i].Action;
                 }
+            }
+
+            if (_hoveredFanIndex >= 0 && _hoveredFanIndex < _fanVisuals.Count)
+            {
+                return _fanVisuals[_hoveredFanIndex].Action;
             }
         }
 
@@ -628,10 +633,10 @@ public partial class RadialMenuControl : UserControl
         var dist = Math.Sqrt(dx * dx + dy * dy);
         var angle = RadialGeometry.AngleFromCenter(center, pt);
 
-        var innerStart = _settings.InnerRadius + RingGapFromHub;
-        var innerEnd = innerStart + _settings.RingThickness;
-        var fanStart = innerEnd + FanGapFromRing;
-        var fanEnd = fanStart + _settings.FanThickness;
+        var innerStart = forceHoverOpen ? _settings.InnerRadius + 2.0 : _settings.InnerRadius + RingGapFromHub;
+        var innerEnd = _settings.InnerRadius + RingGapFromHub + _settings.RingThickness;
+        var fanStart = forceHoverOpen ? innerEnd : innerEnd + FanGapFromRing;
+        var fanEnd = innerEnd + FanGapFromRing + _settings.FanThickness + (forceHoverOpen ? 24.0 : 0.0);
 
         if (dist <= _settings.InnerRadius)
         {
@@ -650,7 +655,7 @@ public partial class RadialMenuControl : UserControl
 
         _centerHovered = false;
 
-        if (_activeSectionIndex >= 0 && dist >= fanStart && dist <= fanEnd + (forceHoverOpen ? 14.0 : 0.0))
+        if (_activeSectionIndex >= 0 && dist >= fanStart && dist <= fanEnd)
         {
             for (var i = 0; i < _fanVisuals.Count; i++)
             {
