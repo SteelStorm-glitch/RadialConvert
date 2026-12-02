@@ -11,6 +11,16 @@ using Path = System.Windows.Shapes.Path;
 
 namespace RadialConvert.UI;
 
+public enum DragHoverZone
+{
+    CenterCancel,
+    InnerSection,
+    ActionSlice,
+    Outside
+}
+
+public readonly record struct DragHoverResult(DragHoverZone Zone, RadialAction? Action = null);
+
 public partial class RadialMenuControl : UserControl
 {
     private const double OuterPadding = 32.0;
@@ -31,6 +41,7 @@ public partial class RadialMenuControl : UserControl
     private int _hoveredFanIndex = -1;
     private int _pendingHoverSectionIndex = -1;
     private bool _centerHovered;
+    private bool _isDragMode;
 
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _particleTimer;
@@ -546,9 +557,71 @@ public partial class RadialMenuControl : UserControl
         }
     }
 
+    public void SetDragMode(bool enabled)
+    {
+        if (_isDragMode == enabled) return;
+        _isDragMode = enabled;
+        UpdateCenterText();
+    }
+
+    public DragHoverResult HandleDragHover(Point pt) =>
+        UpdateHoverAtPoint(pt, forceHoverOpen: true);
+
+    public RadialAction? GetActionAtPoint(Point pt)
+    {
+        var center = CenterPoint;
+        var dx = pt.X - center.X;
+        var dy = pt.Y - center.Y;
+        var dist = Math.Sqrt(dx * dx + dy * dy);
+        var angle = RadialGeometry.AngleFromCenter(center, pt);
+
+        var innerStart = _settings.InnerRadius + RingGapFromHub;
+        var innerEnd = innerStart + _settings.RingThickness;
+        var fanStart = innerEnd + FanGapFromRing;
+        var fanEnd = fanStart + _settings.FanThickness + 14.0; // slight outer tolerance for fast drop
+
+        if (dist <= _settings.InnerRadius)
+        {
+            return null;
+        }
+
+        if (_activeSectionIndex >= 0 && dist >= fanStart && dist <= fanEnd)
+        {
+            for (var i = 0; i < _fanVisuals.Count; i++)
+            {
+                if (RadialGeometry.IsAngleInSector(angle, _fanVisuals[i].Arc.StartDeg, _fanVisuals[i].Arc.EndDeg))
+                {
+                    return _fanVisuals[i].Action;
+                }
+            }
+        }
+
+        if (dist >= innerStart && dist <= innerEnd)
+        {
+            for (var i = 0; i < _innerVisuals.Count; i++)
+            {
+                if (RadialGeometry.IsAngleInSector(angle, _innerVisuals[i].Arc.StartDeg, _innerVisuals[i].Arc.EndDeg))
+                {
+                    var actions = _innerVisuals[i].Section.Actions;
+                    if (actions.Count == 1)
+                    {
+                        return actions[0];
+                    }
+                    break;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private void OnMouseMoveCanvas(object sender, MouseEventArgs e)
     {
-        var pt = e.GetPosition(RootGrid);
+        UpdateHoverAtPoint(e.GetPosition(RootGrid), forceHoverOpen: false);
+    }
+
+    private DragHoverResult UpdateHoverAtPoint(Point pt, bool forceHoverOpen)
+    {
         var center = CenterPoint;
         var dx = pt.X - center.X;
         var dy = pt.Y - center.Y;
@@ -572,12 +645,12 @@ public partial class RadialMenuControl : UserControl
                 RefreshHighlights();
                 UpdateCenterText();
             }
-            return;
+            return new DragHoverResult(DragHoverZone.CenterCancel);
         }
 
         _centerHovered = false;
 
-        if (_activeSectionIndex >= 0 && dist >= fanStart && dist <= fanEnd)
+        if (_activeSectionIndex >= 0 && dist >= fanStart && dist <= fanEnd + (forceHoverOpen ? 14.0 : 0.0))
         {
             for (var i = 0; i < _fanVisuals.Count; i++)
             {
@@ -591,7 +664,7 @@ public partial class RadialMenuControl : UserControl
                         RefreshHighlights();
                         UpdateCenterText();
                     }
-                    return;
+                    return new DragHoverResult(DragHoverZone.ActionSlice, _fanVisuals[i].Action);
                 }
             }
         }
@@ -600,6 +673,7 @@ public partial class RadialMenuControl : UserControl
         {
             _hoveredFanIndex = -1;
             RefreshHighlights();
+            UpdateCenterText();
         }
 
         if (dist >= innerStart && dist <= innerEnd)
@@ -615,12 +689,13 @@ public partial class RadialMenuControl : UserControl
                         RefreshHighlights();
                         UpdateCenterText();
 
-                        if (_settings.FanTriggerMode == FanTriggerMode.HoverOrClick && _activeSectionIndex != i)
+                        if ((forceHoverOpen || _settings.FanTriggerMode == FanTriggerMode.HoverOrClick) && _activeSectionIndex != i)
                         {
-                            ScheduleFanOpen(i);
+                            ScheduleFanOpen(i, immediate: forceHoverOpen);
                         }
                     }
-                    return;
+                    var actions = _innerVisuals[i].Section.Actions;
+                    return new DragHoverResult(DragHoverZone.InnerSection, actions.Count == 1 ? actions[0] : null);
                 }
             }
         }
@@ -633,6 +708,8 @@ public partial class RadialMenuControl : UserControl
             RefreshHighlights();
             UpdateCenterText();
         }
+
+        return new DragHoverResult(DragHoverZone.Outside);
     }
 
     private void OnMouseLeaveCanvas(object sender, MouseEventArgs e)
@@ -702,11 +779,12 @@ public partial class RadialMenuControl : UserControl
         DismissRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ScheduleFanOpen(int sectionIndex)
+    private void ScheduleFanOpen(int sectionIndex, bool immediate = false)
     {
         _pendingHoverSectionIndex = sectionIndex;
-        if (_settings.HoverDelayMs <= 0)
+        if (immediate || _settings.HoverDelayMs <= 0)
         {
+            _hoverTimer.Stop();
             _activeSectionIndex = sectionIndex;
             RebuildOuterFan(animate: true);
             RefreshHighlights();
@@ -807,16 +885,16 @@ public partial class RadialMenuControl : UserControl
     {
         if (_centerHovered)
         {
-            CenterTitleText.Text = "Закрыть";
-            CenterSubtitleText.Text = "Нажмите или Esc";
+            CenterTitleText.Text = _isDragMode ? "Отмена" : "Закрыть";
+            CenterSubtitleText.Text = _isDragMode ? "Отпустите тут" : "Нажмите или Esc";
             return;
         }
 
         if (_hoveredFanIndex >= 0 && _hoveredFanIndex < _fanVisuals.Count)
         {
             var action = _fanVisuals[_hoveredFanIndex].Action;
-            CenterTitleText.Text = action.ShortLabel;
-            CenterSubtitleText.Text = action.Description;
+            CenterTitleText.Text = _isDragMode ? $"→ {action.ShortLabel}" : action.ShortLabel;
+            CenterSubtitleText.Text = _isDragMode ? "Отпустите файл" : action.Description;
             return;
         }
 
@@ -824,11 +902,11 @@ public partial class RadialMenuControl : UserControl
         {
             var sec = _innerVisuals[_hoveredSectionIndex].Section;
             CenterTitleText.Text = sec.Title;
-            CenterSubtitleText.Text = $"{sec.Actions.Count} вар.";
+            CenterSubtitleText.Text = _isDragMode ? "Наведите на формат" : $"{sec.Actions.Count} вар.";
             return;
         }
 
         CenterTitleText.Text = _model.CenterTitle;
-        CenterSubtitleText.Text = _model.CenterSubtitle;
+        CenterSubtitleText.Text = _isDragMode ? "Тяните на формат" : _model.CenterSubtitle;
     }
 }

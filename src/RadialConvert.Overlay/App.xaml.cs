@@ -6,6 +6,7 @@ using RadialConvert.Core.Conversion;
 using RadialConvert.Core.Ipc;
 using RadialConvert.Core.Settings;
 using RadialConvert.Core.Utilities;
+using RadialConvert.Overlay.Services;
 using Application = System.Windows.Application;
 
 namespace RadialConvert.Overlay;
@@ -17,6 +18,7 @@ public partial class App : Application
     private Mutex? _singleInstanceMutex;
     private SettingsService? _settingsService;
     private NamedPipeIpcServer? _ipcServer;
+    private GlobalInputMonitor? _inputMonitor;
     private TrayService? _trayService;
     private ConversionService? _conversionService;
     private RadialOverlayWindow? _overlayWindow;
@@ -91,6 +93,13 @@ public partial class App : Application
         _ipcServer.MenuRequested += (_, req) => Dispatcher.Invoke(() => ShowRadialMenu(req));
         _ipcServer.Start();
 
+        _inputMonitor = new GlobalInputMonitor(Dispatcher, _settingsService.Current);
+        _inputMonitor.HotkeyTriggered += OnGlobalHotkeyTriggered;
+        _inputMonitor.DragWheelRequested += OnDragWheelRequested;
+        _inputMonitor.GlobalLeftButtonUp += (_, _) => _overlayWindow?.NotifyGlobalMouseUp();
+        _settingsService.SettingsChanged += (_, updated) =>
+            Dispatcher.BeginInvoke(() => _inputMonitor?.ApplySettings(updated));
+
         AppLogger.Info("RadialConvert Overlay started.");
 
         if (cliFiles.Count > 0)
@@ -108,6 +117,7 @@ public partial class App : Application
     {
         _activeConversionCts?.Cancel();
         _activeConversionCts?.Dispose();
+        _inputMonitor?.Dispose();
         _ipcServer?.Dispose();
         _trayService?.Dispose();
         _settingsService?.Dispose();
@@ -115,6 +125,31 @@ public partial class App : Application
         _toastWindow?.Close();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private void OnGlobalHotkeyTriggered(object? sender, EventArgs e)
+    {
+        var files = ExplorerSelectionHelper.GetFilesForHotkey();
+        if (files.Count == 0)
+        {
+            ShowToastError("Выделите файл(ы) в Проводнике или скопируйте (Ctrl+C).", 3);
+            return;
+        }
+
+        var pt = GetAccurateCursorPos();
+        ShowRadialMenu(new ShowMenuRequest
+        {
+            CursorX = pt.X,
+            CursorY = pt.Y,
+            Files = files
+        });
+    }
+
+    private void OnDragWheelRequested(object? sender, (int X, int Y) cursor)
+    {
+        if (_overlayWindow is null) return;
+        var selected = ExplorerSelectionHelper.GetSelectedFilesFromForegroundExplorer();
+        _overlayWindow.ShowForDragAtCursor(cursor.X, cursor.Y, selected);
     }
 
     private void ShowRadialMenu(ShowMenuRequest request)

@@ -33,6 +33,15 @@ public enum ConflictPolicy
     Overwrite
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DragModifierKey
+{
+    Ctrl,
+    Alt,
+    Shift,
+    CtrlShift
+}
+
 public sealed class AppSettings
 {
     public string ThemePresetId { get; set; } = "liquid-glass";
@@ -59,6 +68,10 @@ public sealed class AppSettings
 
     public List<string> DisabledActionIds { get; set; } = [];
     public bool StartWithWindows { get; set; } = true;
+    public bool HotkeyEnabled { get; set; } = true;
+    public string HotkeyGesture { get; set; } = "Ctrl+Shift+C";
+    public bool DragDropWheelEnabled { get; set; } = true;
+    public DragModifierKey DragModifier { get; set; } = DragModifierKey.Ctrl;
     public string GitHubRepository { get; set; } = "SteelStorm-glitch/RadialConvert";
     public bool AutoCheckUpdates { get; set; } = true;
 
@@ -83,6 +96,10 @@ public sealed class AppSettings
         PdfRenderDpi = PdfRenderDpi,
         DisabledActionIds = [.. DisabledActionIds],
         StartWithWindows = StartWithWindows,
+        HotkeyEnabled = HotkeyEnabled,
+        HotkeyGesture = HotkeyGesture,
+        DragDropWheelEnabled = DragDropWheelEnabled,
+        DragModifier = DragModifier,
         GitHubRepository = GitHubRepository,
         AutoCheckUpdates = AutoCheckUpdates
     };

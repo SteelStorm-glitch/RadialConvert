@@ -199,6 +199,55 @@
                             <StackPanel>
                                 <Border Style="{StaticResource GlassGroupBox}">
                                     <StackPanel>
+                                        <TextBlock Text="Быстрый вызов и перетаскивание" Style="{StaticResource GroupTitle}" />
+                                        <CheckBox x:Name="HotkeyEnabledCheck"
+                                                  Content="Горячая клавиша вызова"
+                                                  Style="{StaticResource AppleToggleSwitch}"
+                                                  Margin="0,0,0,10"
+                                                  Checked="OnAnySettingChanged"
+                                                  Unchecked="OnAnySettingChanged" />
+                                        <DockPanel Margin="0,0,0,14">
+                                            <Button x:Name="HotkeyResetBtn"
+                                                    DockPanel.Dock="Right"
+                                                    Content="Сбросить"
+                                                    Style="{StaticResource GlassButton}"
+                                                    Margin="8,0,0,0"
+                                                    Click="OnHotkeyResetClick" />
+                                            <Button x:Name="HotkeyRecorderBtn"
+                                                    Content="Ctrl+Shift+C"
+                                                    Style="{StaticResource GlassButton}"
+                                                    HorizontalContentAlignment="Center"
+                                                    Click="OnHotkeyRecorderClick"
+                                                    PreviewKeyDown="OnHotkeyRecorderPreviewKeyDown"
+                                                    LostFocus="OnHotkeyRecorderLostFocus" />
+                                        </DockPanel>
+
+                                        <CheckBox x:Name="DragWheelEnabledCheck"
+                                                  Content="Колесо при перетаскивании файла"
+                                                  Style="{StaticResource AppleToggleSwitch}"
+                                                  Margin="0,0,0,4"
+                                                  Checked="OnAnySettingChanged"
+                                                  Unchecked="OnAnySettingChanged" />
+                                        <TextBlock Text="Зажмите клавишу, потяните файл и отпустите на нужном формате"
+                                                   Style="{StaticResource RowValue}"
+                                                   FontSize="11.5"
+                                                   TextWrapping="Wrap"
+                                                   Margin="2,0,0,10" />
+                                        <Border Style="{StaticResource DropletTrackShell}">
+                                            <local:DropletTrack>
+                                                <UniformGrid Columns="4">
+                                                    <RadioButton x:Name="DragModCtrlRadio" Content="Ctrl" GroupName="DragMod" Style="{StaticResource DropletSegment}" Checked="OnAnySettingChanged" />
+                                                    <RadioButton x:Name="DragModAltRadio" Content="Alt" GroupName="DragMod" Style="{StaticResource DropletSegment}" Checked="OnAnySettingChanged" />
+                                                    <RadioButton x:Name="DragModShiftRadio" Content="Shift" GroupName="DragMod" Style="{StaticResource DropletSegment}" Checked="OnAnySettingChanged" />
+                                                    <RadioButton x:Name="DragModCtrlShiftRadio" Content="Ctrl+Shift" GroupName="DragMod" Style="{StaticResource DropletSegment}" Checked="OnAnySettingChanged" />
+                                                </UniformGrid>
+                                            </local:DropletTrack>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource GlassGroupBox}">
+                                    <StackPanel>
                                         <TextBlock Text="Раскрытие веера" Style="{StaticResource GroupTitle}" />
                                         <Border Style="{StaticResource DropletTrackShell}" Margin="0,0,0,14">
                                             <local:DropletTrack>

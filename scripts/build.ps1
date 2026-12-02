@@ -15,7 +15,20 @@ Write-Host "=== 1. Generating Assets ===" -ForegroundColor Cyan
 Get-Process -Name "RadialConvert.Overlay", "RadialConvert.Settings", "RadialConvert.Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
 
-if (Test-Path $Dist) { Remove-Item -Path $Dist -Recurse -Force }
+if (Test-Path $Dist) {
+    # Windows Explorer / dllhost may hold RadialConvert.ShellExtension.dll open; move locked files to TEMP instead of failing.
+    Get-ChildItem -Path $Dist -Force | ForEach-Object {
+        $item = $_
+        try {
+            Remove-Item -Path $item.FullName -Recurse -Force -ErrorAction Stop
+        } catch {
+            if (-not $item.PSIsContainer) {
+                $stalePath = Join-Path $env:TEMP ($item.Name + ".stale_" + [guid]::NewGuid().ToString("N"))
+                Move-Item -Path $item.FullName -Destination $stalePath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
 if (Test-Path $Apps) { Remove-Item -Path $Apps -Recurse -Force }
 if (Test-Path $PayloadZip) { Remove-Item -Path $PayloadZip -Force }
 

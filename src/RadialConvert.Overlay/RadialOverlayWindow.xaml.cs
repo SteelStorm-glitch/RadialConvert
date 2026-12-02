@@ -1,18 +1,36 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using RadialConvert.Core.Conversion;
 using RadialConvert.Core.Settings;
+using RadialConvert.UI;
+using DataFormats = System.Windows.DataFormats;
+using DragDropEffects = System.Windows.DragDropEffects;
+using DragEventArgs = System.Windows.DragEventArgs;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace RadialConvert.Overlay;
 
 public partial class RadialOverlayWindow : Window
 {
+    private const int GwlExStyle = -20;
+    private const int WsExNoActivate = 0x08000000;
+    private const uint MouseEventFMove = 0x0001;
+
     private readonly SettingsService _settingsService;
+    private readonly DispatcherTimer _dragConfirmTimer;
+    private readonly DispatcherTimer _dragNudgeTimer;
+
     private IReadOnlyList<string> _currentFiles = [];
     private bool _isClosingMenu;
+    private bool _isDragMode;
+    private bool _dragConfirmed;
+    private int _dragOriginPhysicalX;
+    private int _dragOriginPhysicalY;
 
     public event EventHandler<(RadialAction Action, IReadOnlyList<string> Files)>? ActionChosen;
 
@@ -24,17 +42,103 @@ public partial class RadialOverlayWindow : Window
 
         RadialMenu.ActionSelected += OnMenuActionSelected;
         RadialMenu.DismissRequested += (_, _) => DismissMenu();
+
+        _dragConfirmTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _dragConfirmTimer.Tick += (_, _) =>
+        {
+            _dragConfirmTimer.Stop();
+            if (_isDragMode && !_dragConfirmed)
+            {
+                HideDragImmediate();
+            }
+        };
+
+        _dragNudgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
+        _dragNudgeTimer.Tick += (_, _) =>
+        {
+            _dragNudgeTimer.Stop();
+            if (_isDragMode && !_dragConfirmed)
+            {
+                // Zero-delta move prompts Windows OLE DoDragDrop to hit-test the newly shown drop catcher immediately.
+                mouse_event(MouseEventFMove, 0, 0, 0, UIntPtr.Zero);
+            }
+        };
     }
 
     public void ShowAtCursor(int physicalX, int physicalY, IReadOnlyList<string> files)
     {
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
         _isClosingMenu = false;
+        _isDragMode = false;
+        _dragConfirmed = false;
         _currentFiles = files;
+
+        DragDropCatcher.Visibility = Visibility.Collapsed;
+        RadialMenu.SetDragMode(false);
+        RadialMenu.Opacity = 1;
 
         var settings = _settingsService.Current;
         var model = RadialMenuBuilder.Build(files, settings);
         RadialMenu.Configure(model, settings);
 
+        var diameter = PositionWindowAtPhysicalPoint(physicalX, physicalY);
+        _ = diameter;
+
+        ShowActivated = true;
+        ApplyNoActivateStyle(noActivate: false);
+
+        Show();
+        Activate();
+        Focus();
+        RadialMenu.PlayOpenAnimation();
+    }
+
+    public void ShowForDragAtCursor(int physicalX, int physicalY, IReadOnlyList<string> preselectedFiles)
+    {
+        if (IsVisible && _isDragMode) return;
+
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
+        _isClosingMenu = false;
+        _isDragMode = true;
+        _dragConfirmed = false;
+        _dragOriginPhysicalX = physicalX;
+        _dragOriginPhysicalY = physicalY;
+        _currentFiles = preselectedFiles;
+
+        var settings = _settingsService.Current;
+        var initialFiles = preselectedFiles.Count > 0 ? preselectedFiles : ["file"];
+        var model = RadialMenuBuilder.Build(initialFiles, settings);
+        RadialMenu.SetDragMode(true);
+        RadialMenu.Configure(model, settings);
+
+        var diameter = PositionWindowAtPhysicalPoint(physicalX, physicalY);
+        DragDropCatcher.Width = diameter;
+        DragDropCatcher.Height = diameter;
+        DragDropCatcher.Visibility = Visibility.Visible;
+
+        // Keep visual hidden until OLE DragEnter confirms real FileDrop data (prevents flicker on marquee drags).
+        RadialMenu.Opacity = 0;
+
+        ShowActivated = false;
+        ApplyNoActivateStyle(noActivate: true);
+        Show();
+
+        _dragNudgeTimer.Start();
+        _dragConfirmTimer.Start();
+    }
+
+    public void NotifyGlobalMouseUp()
+    {
+        if (_isDragMode && IsVisible)
+        {
+            HideDragImmediate();
+        }
+    }
+
+    private double PositionWindowAtPhysicalPoint(int physicalX, int physicalY)
+    {
         var (dpiX, dpiY) = GetMonitorDpiScale(physicalX, physicalY);
         var diameter = RadialMenu.TotalDiameter;
         Width = diameter;
@@ -58,11 +162,143 @@ public partial class RadialOverlayWindow : Window
 
         Left = targetLeft;
         Top = targetTop;
+        return diameter;
+    }
 
-        Show();
-        Activate();
-        Focus();
-        RadialMenu.PlayOpenAnimation();
+    private void OnDragCatcherEnter(object sender, DragEventArgs e)
+    {
+        if (!_isDragMode) return;
+
+        var files = ExtractDropFiles(e);
+        if (files.Count == 0)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            HideDragImmediate();
+            return;
+        }
+
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
+
+        var firstConfirm = !_dragConfirmed;
+        _dragConfirmed = true;
+
+        if (firstConfirm || !FilesMatch(_currentFiles, files))
+        {
+            _currentFiles = files;
+            var settings = _settingsService.Current;
+            var model = RadialMenuBuilder.Build(files, settings);
+            RadialMenu.SetDragMode(true);
+            RadialMenu.Configure(model, settings);
+        }
+
+        if (firstConfirm)
+        {
+            RadialMenu.Opacity = 1;
+            RadialMenu.PlayOpenAnimation();
+        }
+
+        UpdateDragHoverEffects(e);
+    }
+
+    private void OnDragCatcherOver(object sender, DragEventArgs e)
+    {
+        if (!_isDragMode) return;
+        UpdateDragHoverEffects(e);
+    }
+
+    private void OnDragCatcherLeave(object sender, DragEventArgs e)
+    {
+        if (!_isDragMode || !IsVisible) return;
+
+        // Check actual physical cursor distance from wheel center before closing, so normal DragLeave cancels cleanly.
+        if (GetCursorPos(out var cur))
+        {
+            var (dpiX, dpiY) = GetMonitorDpiScale(cur.X, cur.Y);
+            var centerX = (Left + Width * 0.5) * dpiX;
+            var centerY = (Top + Height * 0.5) * dpiY;
+            var radiusPx = Width * 0.5 * dpiX;
+            var dx = cur.X - centerX;
+            var dy = cur.Y - centerY;
+            if (dx * dx + dy * dy <= radiusPx * radiusPx)
+            {
+                return;
+            }
+        }
+
+        HideDragImmediate();
+    }
+
+    private void OnDragCatcherDrop(object sender, DragEventArgs e)
+    {
+        if (!_isDragMode) return;
+
+        var files = ExtractDropFiles(e);
+        if (files.Count == 0)
+        {
+            files = _currentFiles.ToList();
+        }
+
+        var action = RadialMenu.GetActionAtPoint(e.GetPosition(RadialMenu));
+        e.Effects = action is not null && files.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+
+        HideDragImmediate();
+
+        if (action is not null && files.Count > 0)
+        {
+            ActionChosen?.Invoke(this, (action, files));
+        }
+    }
+
+    private void UpdateDragHoverEffects(DragEventArgs e)
+    {
+        var hover = RadialMenu.HandleDragHover(e.GetPosition(RadialMenu));
+        e.Effects = hover.Zone is DragHoverZone.ActionSlice or DragHoverZone.InnerSection
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private static List<string> ExtractDropFiles(DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return [];
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] raw) return [];
+        return raw.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p)).ToList();
+    }
+
+    private static bool FilesMatch(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i], b[i], StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    private void HideDragImmediate()
+    {
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
+        _isDragMode = false;
+        _dragConfirmed = false;
+        _isClosingMenu = false;
+        DragDropCatcher.Visibility = Visibility.Collapsed;
+        RadialMenu.SetDragMode(false);
+        Hide();
+    }
+
+    private void ApplyNoActivateStyle(bool noActivate)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var exStyle = GetWindowLong(hwnd, GwlExStyle);
+        if (noActivate)
+            SetWindowLong(hwnd, GwlExStyle, exStyle | WsExNoActivate);
+        else
+            SetWindowLong(hwnd, GwlExStyle, exStyle & ~WsExNoActivate);
     }
 
     private void OnSettingsChanged(object? sender, AppSettings updated)
@@ -74,13 +310,18 @@ public partial class RadialOverlayWindow : Window
                 RadialMenu.UpdateSettingsOnly(updated);
                 Width = RadialMenu.TotalDiameter;
                 Height = RadialMenu.TotalDiameter;
+                if (_isDragMode)
+                {
+                    DragDropCatcher.Width = RadialMenu.TotalDiameter;
+                    DragDropCatcher.Height = RadialMenu.TotalDiameter;
+                }
             }
         });
     }
 
     private void OnMenuActionSelected(object? sender, RadialAction action)
     {
-        if (_isClosingMenu) return;
+        if (_isClosingMenu || _isDragMode) return;
         _isClosingMenu = true;
         var filesSnapshot = _currentFiles.ToList();
 
@@ -94,6 +335,12 @@ public partial class RadialOverlayWindow : Window
 
     private void DismissMenu()
     {
+        if (_isDragMode)
+        {
+            HideDragImmediate();
+            return;
+        }
+
         if (_isClosingMenu || !IsVisible) return;
         _isClosingMenu = true;
 
@@ -115,6 +362,7 @@ public partial class RadialOverlayWindow : Window
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
+        if (_isDragMode) return;
         if (IsVisible && !_isClosingMenu)
         {
             DismissMenu();
@@ -129,17 +377,31 @@ public partial class RadialOverlayWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _dragConfirmTimer.Stop();
+        _dragNudgeTimer.Stop();
         _settingsService.SettingsChanged -= OnSettingsChanged;
         base.OnClosed(e);
     }
 
-    #region DPI P/Invoke
+    #region DPI & Win32 P/Invoke
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT

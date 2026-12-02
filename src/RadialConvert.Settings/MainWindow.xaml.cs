@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private AppSettings _working = new();
     private UpdateCheckResult? _pendingUpdate;
     private bool _isLoadingUi = true;
+    private bool _isRecordingHotkey;
     private int _currentTabIndex;
 
     public MainWindow()
@@ -370,6 +371,14 @@ public partial class MainWindow : Window
             FanClickRadio.IsChecked = _working.FanTriggerMode == FanTriggerMode.ClickOnly;
             HoverDelaySlider.Value = _working.HoverDelayMs;
 
+            HotkeyEnabledCheck.IsChecked = _working.HotkeyEnabled;
+            HotkeyRecorderBtn.Content = FormatHotkeyDisplay(_working.HotkeyGesture);
+            DragWheelEnabledCheck.IsChecked = _working.DragDropWheelEnabled;
+            DragModCtrlRadio.IsChecked = _working.DragModifier == DragModifierKey.Ctrl;
+            DragModAltRadio.IsChecked = _working.DragModifier == DragModifierKey.Alt;
+            DragModShiftRadio.IsChecked = _working.DragModifier == DragModifierKey.Shift;
+            DragModCtrlShiftRadio.IsChecked = _working.DragModifier == DragModifierKey.CtrlShift;
+
             ConflictSuffixRadio.IsChecked = _working.ConflictPolicy == ConflictPolicy.AutoSuffix;
             ConflictOverwriteRadio.IsChecked = _working.ConflictPolicy == ConflictPolicy.Overwrite;
             AskSaveLocationCheck.IsChecked = _working.AskWhereToSave;
@@ -427,6 +436,12 @@ public partial class MainWindow : Window
 
         _working.FanTriggerMode = FanClickRadio.IsChecked == true ? FanTriggerMode.ClickOnly : FanTriggerMode.HoverOrClick;
         _working.HoverDelayMs = (int)Math.Round(HoverDelaySlider.Value);
+        _working.HotkeyEnabled = HotkeyEnabledCheck.IsChecked == true;
+        _working.DragDropWheelEnabled = DragWheelEnabledCheck.IsChecked == true;
+        _working.DragModifier = DragModAltRadio.IsChecked == true ? DragModifierKey.Alt
+            : DragModShiftRadio.IsChecked == true ? DragModifierKey.Shift
+            : DragModCtrlShiftRadio.IsChecked == true ? DragModifierKey.CtrlShift
+            : DragModifierKey.Ctrl;
         _working.ConflictPolicy = ConflictOverwriteRadio.IsChecked == true ? ConflictPolicy.Overwrite : ConflictPolicy.AutoSuffix;
         _working.AskWhereToSave = AskSaveLocationCheck.IsChecked == true;
         _working.ToastDurationSeconds = ToastDurationSlider.Value;
@@ -532,6 +547,107 @@ public partial class MainWindow : Window
     }
 
     private void OnAnySettingChanged(object sender, RoutedEventArgs e) => ScheduleSaveAndRefresh();
+
+    private void OnHotkeyRecorderClick(object sender, RoutedEventArgs e)
+    {
+        _isRecordingHotkey = true;
+        HotkeyRecorderBtn.Content = "Нажмите комбинацию... (Esc — отмена)";
+        HotkeyRecorderBtn.Focus();
+    }
+
+    private void OnHotkeyRecorderLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isRecordingHotkey)
+        {
+            _isRecordingHotkey = false;
+            HotkeyRecorderBtn.Content = FormatHotkeyDisplay(_working.HotkeyGesture);
+        }
+    }
+
+    private void OnHotkeyResetClick(object sender, RoutedEventArgs e)
+    {
+        _isRecordingHotkey = false;
+        _working.HotkeyGesture = "Ctrl+Shift+C";
+        HotkeyRecorderBtn.Content = FormatHotkeyDisplay(_working.HotkeyGesture);
+        ScheduleSaveAndRefresh();
+    }
+
+    private void OnHotkeyRecorderPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!_isRecordingHotkey) return;
+        e.Handled = true;
+
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        if (key == System.Windows.Input.Key.Escape)
+        {
+            _isRecordingHotkey = false;
+            HotkeyRecorderBtn.Content = FormatHotkeyDisplay(_working.HotkeyGesture);
+            return;
+        }
+
+        // Ignore standalone modifier presses until an actual main key is pressed
+        if (key is System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl or
+            System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt or
+            System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift or
+            System.Windows.Input.Key.LWin or System.Windows.Input.Key.RWin)
+        {
+            return;
+        }
+
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+        var ctrl = mods.HasFlag(System.Windows.Input.ModifierKeys.Control);
+        var alt = mods.HasFlag(System.Windows.Input.ModifierKeys.Alt);
+        var shift = mods.HasFlag(System.Windows.Input.ModifierKeys.Shift);
+
+        var keyName = MapWpfKeyToToken(key);
+        if (keyName is null)
+        {
+            HotkeyRecorderBtn.Content = "Клавиша не поддерживается — попробуйте другую";
+            return;
+        }
+
+        var gesture = HotkeyParser.Format(ctrl, alt, shift, keyName);
+        if (!HotkeyParser.TryParse(gesture, out var parsed))
+        {
+            HotkeyRecorderBtn.Content = "Добавьте Ctrl, Alt или Shift (или F1–F12)";
+            return;
+        }
+
+        _isRecordingHotkey = false;
+        _working.HotkeyGesture = parsed.Normalized;
+        HotkeyRecorderBtn.Content = FormatHotkeyDisplay(parsed.Normalized);
+        ScheduleSaveAndRefresh();
+    }
+
+    private static string FormatHotkeyDisplay(string gesture) =>
+        string.IsNullOrWhiteSpace(gesture) ? "Не задана" : gesture.Replace("+", " + ");
+
+    private static string? MapWpfKeyToToken(System.Windows.Input.Key key)
+    {
+        if (key >= System.Windows.Input.Key.A && key <= System.Windows.Input.Key.Z)
+            return key.ToString();
+        if (key >= System.Windows.Input.Key.D0 && key <= System.Windows.Input.Key.D9)
+            return ((char)('0' + (key - System.Windows.Input.Key.D0))).ToString();
+        if (key >= System.Windows.Input.Key.NumPad0 && key <= System.Windows.Input.Key.NumPad9)
+            return ((char)('0' + (key - System.Windows.Input.Key.NumPad0))).ToString();
+        if (key >= System.Windows.Input.Key.F1 && key <= System.Windows.Input.Key.F24)
+            return key.ToString();
+
+        return key switch
+        {
+            System.Windows.Input.Key.Space => "Space",
+            System.Windows.Input.Key.Tab => "Tab",
+            System.Windows.Input.Key.Enter => "Enter",
+            System.Windows.Input.Key.Insert => "Insert",
+            System.Windows.Input.Key.Delete => "Delete",
+            System.Windows.Input.Key.Home => "Home",
+            System.Windows.Input.Key.End => "End",
+            System.Windows.Input.Key.PageUp => "PageUp",
+            System.Windows.Input.Key.PageDown => "PageDown",
+            System.Windows.Input.Key.Oem3 => "`",
+            _ => null
+        };
+    }
 
     private void OnAnySliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => ScheduleSaveAndRefresh();
 

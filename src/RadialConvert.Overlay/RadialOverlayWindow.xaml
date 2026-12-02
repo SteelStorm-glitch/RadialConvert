@@ -13,5 +13,13 @@
         MouseRightButtonUp="OnWindowMouseRightButtonUp">
     <Grid Background="Transparent">
         <ui:RadialMenuControl x:Name="RadialMenu" />
+        <Ellipse x:Name="DragDropCatcher"
+                 Fill="#01000000"
+                 Visibility="Collapsed"
+                 AllowDrop="True"
+                 DragEnter="OnDragCatcherEnter"
+                 DragOver="OnDragCatcherOver"
+                 DragLeave="OnDragCatcherLeave"
+                 Drop="OnDragCatcherDrop" />
     </Grid>
 </Window>
